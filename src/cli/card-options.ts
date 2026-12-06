@@ -8,14 +8,14 @@ import {
 	parseExpYear,
 } from "../bw/card-input.ts";
 import { CliError, ExitCode } from "./errors.ts";
+import type { ResolvedItemTextInputs } from "./input.ts";
 import {
 	CARD_NUMBER_FAMILY,
 	CVV_FAMILY,
 	listUsedSourceFlags,
 	typeOnlyTextInputFlags,
 	type ItemTextInputs,
-	type ResolvedItemTextInputs,
-} from "./input.ts";
+} from "./text-input-families.ts";
 
 /**
  * The card values that are not secrets. The number and CVV are secrets, so they

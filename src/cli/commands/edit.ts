@@ -1,57 +1,50 @@
 import type { Command } from "commander";
 import { getGlobalOpts } from "../program.ts";
-import { emitData, emitSuccess } from "../io.ts";
 import { CliError, ExitCode } from "../errors.ts";
 import { runBwOrThrow } from "../../bw/runner.ts";
 import { withSession } from "../../bw/session.ts";
 import { patchItem, bwEncode } from "../../bw/encoding.ts";
 import { generateSecret } from "../../bw/generate.ts";
 import { resolveFolderRef } from "../../bw/folders.ts";
-import { BwItemType, itemTypeLabel, type BwCard } from "../../bw/types.ts";
+import { getItem, withItemLookupHelp } from "../../bw/lookup.ts";
+import { BwItemType, itemTypeLabel } from "../../bw/types.ts";
 import {
 	assertSingleStdinSource,
 	collect,
 	listExplicitStdinInputs,
-	listUsedSourceFlags,
-	loginOnlyTextInputFlags,
-	registerItemTextOptions,
 	resolveFieldSources,
 	resolveItemTextInputs,
 	StdinReader,
-	TOTP_FAMILY,
-	type ItemTextInputs,
 } from "../input.ts";
+import {
+	listUsedSourceFlags,
+	registerItemTextOptions,
+	TOTP_FAMILY,
+} from "../text-input-families.ts";
 import {
 	assertCardIntent,
 	registerCardOptions,
 	registerCardRemovalOptions,
 	resolveCardPatch,
-	usedCardOnlyFlags,
-	type CardOptionInputs,
-	type CardRemovalInputs,
 } from "../card-options.ts";
-import { redactGeneratedPassword } from "./generate.ts";
+import {
+	assertFlagsFitType,
+	emitWriteResult,
+	readJsonItem,
+	type TypedWriteInputs,
+} from "../item-writes.ts";
 
-interface EditOptions extends ItemTextInputs, CardOptionInputs, CardRemovalInputs {
+interface EditOptions extends TypedWriteInputs {
 	name?: string;
-	username?: string;
-	uri: string[];
 	addField: string[];
 	addFieldFile: string[];
 	addFieldEnv: string[];
 	rmField: string[];
-	rmTotp?: boolean;
 	folder?: string;
 	favorite?: boolean;
 	fromJson?: boolean;
 	generateLength?: number;
 }
-
-const LOGIN_ONLY_FLAGS: Array<[keyof EditOptions, string]> = [
-	["username", "--username"],
-	...loginOnlyTextInputFlags(),
-	["rmTotp", "--rm-totp"],
-];
 
 export function registerEdit(program: Command): void {
 	const command = program
@@ -86,21 +79,21 @@ export function registerEdit(program: Command): void {
 			let generated = false;
 
 			const result = await withSession(opts, async () => {
-				// Fetch current item
-				const json = await runBwOrThrow(["get", "item", item]);
-				const current = JSON.parse(json);
-				const itemId = current.id;
+				const current = await withItemLookupHelp(item, opts, () => getItem(item), {
+					usage: "bwx edit <id>",
+				});
 
 				let encoded: string;
 
 				if (localOpts.fromJson) {
-					const stdinText = await stdin.read();
-					if (!stdinText) {
-						throw new CliError("No JSON provided on stdin", ExitCode.BadArgs);
-					}
-					encoded = bwEncode(stdinText);
+					encoded = await readJsonItem(stdin);
 				} else {
-					assertTypeFlags(localOpts, current);
+					assertFlagsFitType(
+						localOpts,
+						current.type,
+						(needed) =>
+							`a ${itemTypeLabel(needed)} item, but "${current.name}" is a ${itemTypeLabel(current.type)}`,
+					);
 					assertTotpIntent(localOpts);
 					assertCardIntent(localOpts);
 
@@ -135,7 +128,7 @@ export function registerEdit(program: Command): void {
 						uris: localOpts.uri.length > 0 ? localOpts.uri : undefined,
 						card:
 							current.type === BwItemType.Card
-								? resolveCardPatch(localOpts, textInputs, current.card as BwCard | null)
+								? resolveCardPatch(localOpts, textInputs, current.card)
 								: undefined,
 						addFields,
 						rmFields: localOpts.rmField,
@@ -147,18 +140,10 @@ export function registerEdit(program: Command): void {
 					encoded = bwEncode(JSON.stringify(patched));
 				}
 
-				return runBwOrThrow(["edit", "item", itemId, encoded]);
+				return runBwOrThrow(["edit", "item", current.id, encoded]);
 			});
 
-			const updated = JSON.parse(result);
-			if (opts.json) {
-				emitData(redactGeneratedPassword(updated, generated), opts);
-			} else if (opts.plain) {
-				emitData(updated.id, opts);
-			} else {
-				const note = generated ? " — password generated (not printed)" : "";
-				emitSuccess(`Updated "${updated.name}" (${updated.id})${note}`, opts);
-			}
+			emitWriteResult(result, "Updated", generated, opts);
 		});
 }
 
@@ -174,34 +159,6 @@ function assertTotpIntent(localOpts: EditOptions): void {
 	if (setters.length > 0) {
 		throw new CliError(
 			`--rm-totp cannot be combined with ${setters.join(", ")}.`,
-			ExitCode.BadArgs,
-		);
-	}
-}
-
-/**
- * Same trap as `create`: only a login has somewhere to put a password and only a
- * card somewhere to put a card number, so setting either on another type would
- * be accepted and then quietly lost.
- */
-function assertTypeFlags(
-	localOpts: EditOptions,
-	current: Record<string, unknown>,
-): void {
-	const login = LOGIN_ONLY_FLAGS.filter(([key]) => Boolean(localOpts[key])).map(
-		([, flag]) => flag,
-	);
-	if (localOpts.uri.length > 0) login.push("--uri");
-
-	const required: Array<[number, string[]]> = [
-		[BwItemType.Login, login],
-		[BwItemType.Card, usedCardOnlyFlags(localOpts)],
-	];
-
-	for (const [needed, used] of required) {
-		if (needed === current.type || used.length === 0) continue;
-		throw new CliError(
-			`${used.join(", ")} ${used.length > 1 ? "need" : "needs"} a ${itemTypeLabel(needed)} item, but "${String(current.name)}" is a ${itemTypeLabel(Number(current.type))}.`,
 			ExitCode.BadArgs,
 		);
 	}

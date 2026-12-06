@@ -1,4 +1,4 @@
-import type { BwCard, BwField, BwFieldType, BwItem, BwItemType, BwUri } from "./types.ts";
+import type { BwCard, BwField, BwFieldType, BwItemType } from "./types.ts";
 import { BwFieldType as FT, BwItemType as IT } from "./types.ts";
 
 // --- Field flag parsing ---

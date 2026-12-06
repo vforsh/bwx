@@ -133,11 +133,15 @@ export const BwItemSchema = z
 		favorite: z.boolean().optional(),
 		fields: z
 			.array(
-				z.object({
-					name: z.string(),
-					value: z.string().nullable(),
-					type: z.number(),
-				}),
+				// Passthrough keeps keys bwx does not model (a linked field's
+				// `linkedId`) when an edited item is written back.
+				z
+					.object({
+						name: z.string(),
+						value: z.string().nullable(),
+						type: z.number(),
+					})
+					.passthrough(),
 			)
 			.nullable()
 			.optional(),
@@ -148,10 +152,12 @@ export const BwItemSchema = z
 				totp: OmittableTextSchema,
 				uris: z
 					.array(
-						z.object({
-							match: z.number().nullable().optional(),
-							uri: z.string(),
-						}),
+						z
+							.object({
+								match: z.number().nullable().optional(),
+								uri: z.string(),
+							})
+							.passthrough(),
 					)
 					.nullable()
 					.optional(),

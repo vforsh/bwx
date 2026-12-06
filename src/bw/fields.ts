@@ -1,8 +1,7 @@
-import pc from "picocolors";
 import { CliError, ExitCode } from "../cli/errors.ts";
 import type { GlobalOptions } from "../cli/types.ts";
 import { isCardField, readCardValue, CARD_FIELDS } from "./cards.ts";
-import { summarizeItem, type ItemSummary } from "./items.ts";
+import { getItem, withItemLookupHelp } from "./lookup.ts";
 import { runBwOrThrow } from "./runner.ts";
 import { withSafeVaultErrors } from "./safe-errors.ts";
 import { withSession } from "./session.ts";
@@ -15,7 +14,7 @@ import {
 	type TotpCode,
 } from "./totp.ts";
 import {
-	BwItemSchema, BwItemType, customFieldTypeLabel, itemTypeLabel, type BwItem,
+	BwItemType, customFieldTypeLabel, itemTypeLabel, type BwItem,
 } from "./types.ts";
 
 /** Fields `bw get` resolves natively; anything else is a card or custom field. */
@@ -289,36 +288,16 @@ function withFieldLookup<T>(
 	return withLookupHelp(item, opts, read);
 }
 
-/**
- * Turns bw's bare "Not found." and "More than one result" into errors that name
- * the candidates, so a caller can correct itself without a round of guessing.
- */
-async function withLookupHelp<T>(
+function withLookupHelp<T>(
 	item: string,
 	opts: GlobalOptions,
 	fn: () => Promise<T>,
 ): Promise<T> {
-	try {
-		return await fn();
-	} catch (err) {
-		if (err instanceof FieldMissingError) throw err;
-
-		if (err instanceof CliError && /more than one result/i.test(err.message)) {
-			throw new CliError(
-				formatAmbiguous(item, await findMatches(item), opts),
-				ExitCode.BadArgs,
-			);
-		}
-
-		if (err instanceof CliError && err.exitCode === ExitCode.NotFound) {
-			throw new CliError(
-				formatNotFound(item, await findSimilar(item), opts),
-				ExitCode.NotFound,
-			);
-		}
-
-		throw err;
-	}
+	return withItemLookupHelp(item, opts, fn, {
+		usage: "bwx get <field> <id>",
+		// A missing field on a found item is not a lookup miss.
+		passthrough: (err) => err instanceof FieldMissingError,
+	});
 }
 
 async function fetchItem(
@@ -326,8 +305,7 @@ async function fetchItem(
 	opts: GlobalOptions,
 	exactItemId = false,
 ): Promise<BwItem> {
-	const json = await withSession(opts, () => runBwOrThrow(["get", "item", item]));
-	const fetched = BwItemSchema.parse(JSON.parse(json));
+	const fetched = await withSession(opts, () => getItem(item));
 	if (exactItemId && fetched.id.toLowerCase() !== item.toLowerCase()) {
 		throw new CliError("Vault returned a different item ID", ExitCode.BwError);
 	}
@@ -468,127 +446,4 @@ function pickReferencedCustomField(item: BwItem, index: number, name: string): s
 		throw new CliError("Custom field reference changed; discover fields again", ExitCode.BadArgs);
 	}
 	return field.value ?? "";
-}
-
-async function findMatches(query: string): Promise<ItemSummary[]> {
-	try {
-		const json = await runBwOrThrow(["list", "items", "--search", query]);
-		const items: Array<Record<string, unknown>> = JSON.parse(json);
-		return items.map(summarizeItem);
-	} catch {
-		return [];
-	}
-}
-
-/**
- * Looks for what the caller probably meant. bw's own search already came back
- * empty, so this pulls the item list once and scores it locally: one `bw` spawn
- * on the error path, and matching that survives typos and extra words the way
- * repeated `--search` calls do not.
- */
-async function findSimilar(query: string): Promise<ItemSummary[]> {
-	let summaries: ItemSummary[];
-	try {
-		const json = await runBwOrThrow(["list", "items"]);
-		const items: Array<Record<string, unknown>> = JSON.parse(json);
-		summaries = items.map(summarizeItem);
-	} catch {
-		return [];
-	}
-
-	return rankSimilar(query, summaries);
-}
-
-/** Pure so the suggestion quality is testable without a vault. */
-export function rankSimilar(
-	query: string,
-	items: ItemSummary[],
-	max = MAX_SUGGESTIONS,
-): ItemSummary[] {
-	const tokens = tokenize(query);
-	if (tokens.length === 0) return [];
-
-	const scored = items
-		.map((item) => ({ item, score: scoreMatch(tokens, item) }))
-		.filter((entry) => entry.score > 0)
-		.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-
-	return scored.slice(0, max).map((entry) => entry.item);
-}
-
-/**
- * Length gates on the fuzzier rules keep short words from matching by accident —
- * without them "not" pulls in every item containing "evernote", and a suggestion
- * list full of noise is worse than none.
- */
-function scoreMatch(tokens: string[], item: ItemSummary): number {
-	const haystack = `${item.name} ${item.username ?? ""}`.toLowerCase();
-	const itemTokens = tokenize(haystack);
-
-	let score = 0;
-	for (const token of tokens) {
-		if (itemTokens.includes(token)) score += 3;
-		else if (token.length >= 4 && haystack.includes(token)) score += 2;
-		else if (
-			token.length >= 3 &&
-			itemTokens.some((other) => other.startsWith(token))
-		) {
-			score += 1;
-		}
-	}
-
-	return score;
-}
-
-function tokenize(value: string): string[] {
-	return value
-		.toLowerCase()
-		.split(/[^a-z0-9]+/)
-		.filter((token) => token.length >= 2);
-}
-
-const MAX_SUGGESTIONS = 5;
-
-function formatNotFound(
-	query: string,
-	matches: ItemSummary[],
-	opts: GlobalOptions,
-): string {
-	if (matches.length === 0) {
-		return `No item matching "${query}". Run 'bwx search <query>' to find it.`;
-	}
-
-	if (opts.json) {
-		return `No item matching "${query}". Did you mean: ${JSON.stringify(matches)}`;
-	}
-
-	return [
-		`No item matching "${query}". Did you mean:\n`,
-		...matches.map(formatCandidate),
-	].join("\n");
-}
-
-function formatAmbiguous(
-	query: string,
-	matches: ItemSummary[],
-	opts: GlobalOptions,
-): string {
-	if (matches.length === 0) {
-		return `Multiple items match "${query}". Use a specific ID instead.`;
-	}
-
-	if (opts.json) {
-		return `Multiple items match "${query}": ${JSON.stringify(matches)}`;
-	}
-
-	return [
-		`Multiple items match "${query}":\n`,
-		...matches.map(formatCandidate),
-		`\nUse a specific ID: ${pc.dim("bwx get <field> <id>")}`,
-	].join("\n");
-}
-
-function formatCandidate(match: ItemSummary): string {
-	const user = match.username ? ` (${match.username})` : "";
-	return `  ${pc.dim(match.id)}  ${pc.cyan(match.type)}  ${match.name}${pc.dim(user)}`;
 }

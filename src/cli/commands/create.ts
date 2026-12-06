@@ -1,38 +1,37 @@
 import type { Command } from "commander";
 import { getGlobalOpts } from "../program.ts";
-import { emitData, emitSuccess } from "../io.ts";
 import { CliError, ExitCode } from "../errors.ts";
 import { runBwOrThrow } from "../../bw/runner.ts";
 import { withSession } from "../../bw/session.ts";
 import { buildNewItem, bwEncode } from "../../bw/encoding.ts";
 import { generateSecret } from "../../bw/generate.ts";
 import { resolveFolderRef } from "../../bw/folders.ts";
+import { BW_TYPE_FROM_NAME, itemTypeLabel } from "../../bw/types.ts";
 import {
 	assertSingleStdinSource,
 	collect,
 	listExplicitStdinInputs,
-	loginOnlyTextInputFlags,
 	readOptionalStdin,
-	registerItemTextOptions,
 	resolveFieldSources,
 	resolveItemTextInputs,
 	StdinReader,
-	type ItemTextInputs,
 } from "../input.ts";
+import { registerItemTextOptions } from "../text-input-families.ts";
 import {
 	assertCardIntent,
 	registerCardOptions,
 	resolveCardPatch,
-	usedCardOnlyFlags,
-	type CardOptionInputs,
 } from "../card-options.ts";
-import { redactGeneratedPassword } from "./generate.ts";
+import {
+	assertFlagsFitType,
+	emitWriteResult,
+	readJsonItem,
+	type TypedWriteInputs,
+} from "../item-writes.ts";
 
-interface CreateOptions extends ItemTextInputs, CardOptionInputs {
+interface CreateOptions extends TypedWriteInputs {
 	type: string;
 	name?: string;
-	username?: string;
-	uri: string[];
 	field: string[];
 	fieldFile: string[];
 	fieldEnv: string[];
@@ -44,12 +43,6 @@ interface CreateOptions extends ItemTextInputs, CardOptionInputs {
 
 const ITEM_TYPES = ["login", "note", "card"] as const;
 type CreateItemType = (typeof ITEM_TYPES)[number];
-
-/** Flags only a login has anywhere to store — see {@link assertTypeFlags}. */
-const LOGIN_ONLY_FLAGS: Array<[keyof CreateOptions, string]> = [
-	["username", "--username"],
-	...loginOnlyTextInputFlags(),
-];
 
 export function registerCreate(program: Command): void {
 	const command = program
@@ -79,17 +72,7 @@ export function registerCreate(program: Command): void {
 			let generated = false;
 
 			if (localOpts.fromJson) {
-				const stdinText = await stdin.read();
-				if (!stdinText) {
-					throw new CliError("No JSON provided on stdin", ExitCode.BadArgs);
-				}
-				// Validate it's JSON
-				try {
-					JSON.parse(stdinText);
-				} catch {
-					throw new CliError("Invalid JSON on stdin", ExitCode.BadArgs);
-				}
-				encoded = bwEncode(stdinText);
+				encoded = await readJsonItem(stdin);
 			} else {
 				if (!localOpts.name) {
 					throw new CliError("--name is required", ExitCode.BadArgs);
@@ -103,7 +86,11 @@ export function registerCreate(program: Command): void {
 				}
 				const type = localOpts.type as CreateItemType;
 
-				assertTypeFlags(localOpts, type);
+				assertFlagsFitType(
+					localOpts,
+					BW_TYPE_FROM_NAME[type]!,
+					(needed) => `--type ${itemTypeLabel(needed)} (a ${type} cannot store them)`,
+				);
 				assertCardIntent(localOpts);
 
 				const explicitStdinSources = listExplicitStdinInputs({
@@ -164,40 +151,6 @@ export function registerCreate(program: Command): void {
 				runBwOrThrow(["create", "item", encoded]),
 			);
 
-			const created = JSON.parse(result);
-			if (opts.json) {
-				emitData(redactGeneratedPassword(created, generated), opts);
-			} else if (opts.plain) {
-				emitData(created.id, opts);
-			} else {
-				const note = generated ? " — password generated (not printed)" : "";
-				emitSuccess(`Created "${created.name}" (${created.id})${note}`, opts);
-			}
+			emitWriteResult(result, "Created", generated, opts);
 		});
-}
-
-/**
- * `buildNewItem` writes only the object the item type has — `login` for a login,
- * `card` for a card — so any other type's values would be dropped on the floor.
- * Accepting them silently means a caller can "store" a credential, get exit 0,
- * and end up with an item that never held it.
- */
-function assertTypeFlags(localOpts: CreateOptions, type: CreateItemType): void {
-	const login = LOGIN_ONLY_FLAGS.filter(([key]) => Boolean(localOpts[key])).map(
-		([, flag]) => flag,
-	);
-	if (localOpts.uri.length > 0) login.push("--uri");
-
-	const required: Array<[CreateItemType, string[]]> = [
-		["login", login],
-		["card", usedCardOnlyFlags(localOpts)],
-	];
-
-	for (const [needed, used] of required) {
-		if (needed === type || used.length === 0) continue;
-		throw new CliError(
-			`${used.join(", ")} ${used.length > 1 ? "need" : "needs"} --type ${needed} (a ${type} cannot store them).`,
-			ExitCode.BadArgs,
-		);
-	}
 }

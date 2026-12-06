@@ -3,6 +3,7 @@ import pc from "picocolors";
 import { listAttachments, resolveAttachment } from "../../bw/attachments.ts";
 import { runBwOrThrow } from "../../bw/runner.ts";
 import { withSession } from "../../bw/session.ts";
+import { fetchItem } from "../../bw/lookup.ts";
 import { emitData, emitSuccess } from "../io.ts";
 import { getGlobalOpts } from "../program.ts";
 
@@ -19,7 +20,7 @@ export function registerAttach(program: Command): void {
 		.argument("<item>", "Item name or ID")
 		.action(async function (this: Command, item: string) {
 			const opts = getGlobalOpts(this);
-			const current = await getItem(item, opts);
+			const current = await fetchItem(item, opts, { usage: "bwx attach list <id>" });
 			const attachments = listAttachments(current);
 
 			if (opts.json) {
@@ -41,8 +42,7 @@ export function registerAttach(program: Command): void {
 			}
 
 			if (attachments.length === 0) {
-				const itemName = typeof current.name === "string" ? current.name : item;
-				process.stdout.write(`No attachments on "${itemName}"\n`);
+				process.stdout.write(`No attachments on "${current.name}"\n`);
 				return;
 			}
 
@@ -68,10 +68,10 @@ export function registerAttach(program: Command): void {
 			localOpts: { output?: string },
 		) {
 			const opts = getGlobalOpts(this);
-			const current = await getItem(item, opts);
+			const current = await fetchItem(item, opts, { usage: "bwx attach get <id> <attachment>" });
 			const attachments = listAttachments(current);
 			const attachment = resolveAttachment(attachments, attachmentQuery);
-			const itemId = String(current.id);
+			const itemId = current.id;
 			const output = localOpts.output ?? attachment.fileName;
 
 			await withSession(opts, () =>
@@ -101,12 +101,4 @@ export function registerAttach(program: Command): void {
 				emitSuccess(`Saved "${attachment.fileName}" to ${output}`, opts);
 			}
 		});
-}
-
-async function getItem(
-	item: string,
-	opts: ReturnType<typeof getGlobalOpts>,
-): Promise<Record<string, unknown>> {
-	const json = await withSession(opts, () => runBwOrThrow(["get", "item", item]));
-	return JSON.parse(json) as Record<string, unknown>;
 }

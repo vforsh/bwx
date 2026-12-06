@@ -3,14 +3,16 @@ import { unlink } from "node:fs/promises";
 import {
 	assertSingleStdinSource,
 	listExplicitStdinInputs,
-	listUsedSourceFlags,
-	loginOnlyTextInputFlags,
 	resolveFieldSources,
 	resolveItemTextInputs,
 	resolveOptionalTextSource,
 	StdinReader,
-	TOTP_FAMILY,
 } from "../src/cli/input.ts";
+import {
+	listUsedSourceFlags,
+	loginOnlyTextInputFlags,
+	TOTP_FAMILY,
+} from "../src/cli/text-input-families.ts";
 import { buildProgram } from "../src/cli/program.ts";
 import { CliError, ExitCode } from "../src/cli/errors.ts";
 

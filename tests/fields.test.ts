@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rankSimilar } from "../src/bw/fields.ts";
+import { rankSimilar } from "../src/bw/lookup.ts";
 import type { ItemSummary } from "../src/bw/items.ts";
 
 const items: ItemSummary[] = [
