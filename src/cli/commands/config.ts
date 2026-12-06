@@ -8,6 +8,7 @@ import {
 	saveConfig,
 } from "../../config/store.ts";
 import { readLine } from "../input.ts";
+import { KEYCHAIN_ACCOUNT, KEYCHAIN_SERVICE } from "../../bw/keychain.ts";
 
 export function registerConfig(program: Command): void {
 	const configCmd = program
@@ -73,9 +74,9 @@ export function registerConfig(program: Command): void {
 					"security",
 					"add-generic-password",
 					"-a",
-					"bitwarden",
+					KEYCHAIN_ACCOUNT,
 					"-s",
-					"bitwarden-master",
+					KEYCHAIN_SERVICE,
 					"-U",
 					"-w",
 					password,

@@ -427,7 +427,7 @@ Supported source flags:
 | `--plain` | Tab-separated, one item per line |
 | `-q, --quiet` | Suppress logs and warnings |
 | `-v, --verbose` | Include stack traces |
-| `--timeout <duration>` | Deadline for each `bw` call (default `1m`, `0` disables) |
+| `--timeout <duration>` | Deadline for each `bw` call and the Keychain lookup (default `1m`, `0` disables) |
 | `--sync-if-older-than <duration>` | Sync before vault access when the last sync is older |
 
 Durations accept `250ms`, `30s`, `15m`, `2h`, `1d`; a bare number means seconds.

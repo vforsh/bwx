@@ -48,36 +48,58 @@ export async function runBw(
 ): Promise<BwResult> {
 	const session = options?.session ?? sessionToken;
 
-	const proc = Bun.spawn(["bw", ...args], {
-		stdout: "pipe",
-		stderr: "pipe",
-		stdin: "ignore",
+	const result = await runWithDeadline(["bw", ...args], {
+		label: `bw ${args[0] ?? ""}`.trim(),
 		// The session goes in the environment, never in argv: command lines are
 		// readable by any same-user process. Nothing here is ever logged.
 		env: buildEnv(session, options?.env),
 	});
 
+	return {
+		stdout: options?.verbatim ? unframe(result.stdout) : result.stdout.trim(),
+		stderr: result.stderr.trim(),
+		exitCode: result.exitCode,
+	};
+}
+
+/**
+ * Runs any child bwx depends on under the `--timeout` deadline. Not just `bw`:
+ * the Keychain lookup can sit on a GUI prompt or a locked keychain just as long,
+ * and a hang there is a hang of the whole command.
+ */
+export async function runWithDeadline(
+	argv: string[],
+	options: { label: string; env?: Record<string, string | undefined> },
+): Promise<BwResult> {
+	const proc = Bun.spawn(argv, {
+		stdout: "pipe",
+		stderr: "pipe",
+		stdin: "ignore",
+		env: options.env ?? process.env,
+	});
+
 	const guard = timeoutMs > 0 ? armDeadline(proc, timeoutMs) : null;
 
 	try {
-		const [stdout, stderr] = await Promise.all([
+		// Reading starts now so a chatty child never blocks on a full pipe, but
+		// is awaited only after exit: a grandchild that inherited the pipes can
+		// hold them open long after a deadline kill, and must not hold us too.
+		const output = Promise.all([
 			new Response(proc.stdout).text(),
 			new Response(proc.stderr).text(),
 		]);
+		output.catch(() => {});
 		const exitCode = await proc.exited;
 
 		if (guard?.expired) {
 			throw new CliError(
-				`bw ${args[0] ?? ""} timed out after ${formatDuration(timeoutMs)}`.trim(),
+				`${options.label} timed out after ${formatDuration(timeoutMs)}`,
 				ExitCode.Timeout,
 			);
 		}
 
-		return {
-			stdout: options?.verbatim ? unframe(stdout) : stdout.trim(),
-			stderr: stderr.trim(),
-			exitCode,
-		};
+		const [stdout, stderr] = await output;
+		return { stdout, stderr, exitCode };
 	} finally {
 		guard?.disarm();
 	}
@@ -135,7 +157,7 @@ interface Deadline {
 }
 
 /**
- * Kills `bw` once the deadline passes so a wedged vault operation (stuck Keychain
+ * Kills the child once the deadline passes so a wedged operation (stuck Keychain
  * prompt, unreachable self-hosted server) cannot block the caller forever.
  */
 function armDeadline(proc: Bun.Subprocess, ms: number): Deadline {
@@ -164,7 +186,7 @@ function armDeadline(proc: Bun.Subprocess, ms: number): Deadline {
 	arm(ms, () => {
 		deadline.expired = true;
 		kill("SIGTERM");
-		// Escalate if bw ignores SIGTERM.
+		// Escalate if the child ignores SIGTERM.
 		arm(KILL_GRACE_MS, () => kill("SIGKILL"));
 	});
 

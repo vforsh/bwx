@@ -34,7 +34,7 @@ export function buildProgram(): Command {
 		.option("-v, --verbose", "Verbose output")
 		.option(
 			"--timeout <duration>",
-			"Deadline for each bw call, 0 to disable",
+			"Deadline for each bw call and the Keychain lookup, 0 to disable",
 			formatDuration(DEFAULT_TIMEOUT_MS),
 		)
 		.option(

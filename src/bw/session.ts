@@ -13,6 +13,7 @@ import {
 	getSession,
 } from "./runner.ts";
 import { checkVaultFreshness } from "./freshness.ts";
+import { readMasterPassword } from "./keychain.ts";
 import { getStatus } from "./status.ts";
 import { BwStatusSchema } from "./types.ts";
 import { loadConfig } from "../config/store.ts";
@@ -41,30 +42,6 @@ function clearCachedSession(): void {
 	} catch {
 		// Already gone
 	}
-}
-
-async function getMasterPassword(): Promise<string> {
-	const proc = Bun.spawn(
-		[
-			"security",
-			"find-generic-password",
-			"-a",
-			"bitwarden",
-			"-s",
-			"bitwarden-master",
-			"-w",
-		],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
-	const pw = (await new Response(proc.stdout).text()).trim();
-	const exitCode = await proc.exited;
-	if (exitCode !== 0 || !pw) {
-		throw new CliError(
-			"Master password not found in Keychain",
-			ExitCode.AuthFailed,
-		);
-	}
-	return pw;
 }
 
 /**
@@ -150,7 +127,7 @@ async function establishSession(opts: GlobalOptions): Promise<void> {
 			);
 		}
 
-		const pw = await getMasterPassword();
+		const pw = await readMasterPassword();
 		emitLog("Logging in...", opts);
 		const loginResult = await runBw(
 			["login", config.email, "--passwordenv", "BW_MASTER_PW", "--quiet"],
@@ -166,7 +143,7 @@ async function establishSession(opts: GlobalOptions): Promise<void> {
 	}
 
 	// Unlock
-	const pw = await getMasterPassword();
+	const pw = await readMasterPassword();
 	emitLog("Unlocking vault...", opts);
 	const unlockResult = await runBw(
 		["unlock", "--passwordenv", "BW_MASTER_PW", "--raw"],

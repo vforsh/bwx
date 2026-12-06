@@ -318,7 +318,7 @@ Only `stale`/`none` mean the next read pays for an unlock.
 | `--plain` | Stable parseable lines on stdout |
 | `-q` | Suppress logs and warnings |
 | `-v` | Verbose (stack traces on error) |
-| `--timeout <duration>` | Deadline per `bw` call (default `1m`, `0` disables) → exit 8 |
+| `--timeout <duration>` | Deadline per `bw` call and Keychain lookup (default `1m`, `0` disables) → exit 8 |
 | `--sync-if-older-than <duration>` | Sync first when the vault last synced longer ago |
 
 Durations: `250ms`, `30s`, `15m`, `2h`, `1d`; a bare number is seconds.

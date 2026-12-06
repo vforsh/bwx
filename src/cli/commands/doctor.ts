@@ -3,6 +3,7 @@ import { getGlobalOpts } from "../program.ts";
 import { emitData } from "../io.ts";
 import { loadConfig } from "../../config/store.ts";
 import { CONFIG_DIR } from "../../config/paths.ts";
+import { readMasterPassword } from "../../bw/keychain.ts";
 import pc from "picocolors";
 
 interface Check {
@@ -115,23 +116,8 @@ async function checkEmail(): Promise<Check> {
 
 async function checkMasterPassword(): Promise<Check> {
 	try {
-		const proc = Bun.spawn(
-			[
-				"security",
-				"find-generic-password",
-				"-a",
-				"bitwarden",
-				"-s",
-				"bitwarden-master",
-				"-w",
-			],
-			{ stdout: "pipe", stderr: "pipe" },
-		);
-		const pw = (await new Response(proc.stdout).text()).trim();
-		const code = await proc.exited;
-		if (code === 0 && pw) {
-			return { name: "Master password", ok: true, detail: "in Keychain" };
-		}
+		await readMasterPassword();
+		return { name: "Master password", ok: true, detail: "in Keychain" };
 	} catch {}
 	return {
 		name: "Master password",
