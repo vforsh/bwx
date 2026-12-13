@@ -1,0 +1,50 @@
+# npm trusted publishing (OIDC): no npm token anywhere. Release-only workflow, not CI.
+# Started by `gh workflow run publish.yml` (npm-publish skill → scripts/gh-publish.sh).
+# Each package needs a one-time trust link: npm-publish skill → scripts/trust.sh.
+name: Publish
+
+on:
+    workflow_dispatch:
+
+permissions:
+    id-token: write # OIDC token that npm exchanges for a short-lived publish credential
+    contents: read
+
+concurrency: publish
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest # trusted publishing supports GitHub-hosted runners only
+        env:
+            PACKAGES: . # package dirs, space-separated, dependencies first
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.5
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org
+
+            - name: npm with trusted publishing # OIDC publish needs npm >= 11.5.1
+              run: npm install -g npm@^11.15.0
+
+            - run: bun install --frozen-lockfile
+
+            # - name: Build
+            #   run: bun run build
+
+            - name: Publish versions missing from the registry
+              run: |
+                  for d in $PACKAGES; do
+                      name=$(node -p "require('./$d/package.json').name")
+                      ver=$(node -p "require('./$d/package.json').version")
+                      if npm view "$name@$ver" version >/dev/null 2>&1; then
+                          echo "skip $name@$ver"
+                      else
+                          (cd "$d" && npm publish --access public)
+                      fi
+                  done
