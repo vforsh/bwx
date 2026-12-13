@@ -38,16 +38,21 @@ export function registerSearch(program: Command): void {
 				throw new CliError("--fields and --full-items cannot be combined.", ExitCode.BadArgs);
 			}
 			const search = () => searchItems(query, localOpts, opts);
-			if (localOpts.fields) await withSafeVaultErrors("Could not discover fields", search);
-			else await search();
+			const found = localOpts.fields
+				? await withSafeVaultErrors("Could not discover fields", search)
+				: await search();
+			// Outside the safe-error wrapper: this message is ours and carries no
+			// vault data, and a miss must read the same with or without --fields.
+			if (!found) throw new CliError(`No items matching "${query}"`, ExitCode.NotFound);
 		});
 }
 
+/** Writes the matches; false when nothing matched. */
 async function searchItems(
 	query: string,
 	localOpts: SearchOptions,
 	opts: GlobalOptions,
-): Promise<void> {
+): Promise<boolean> {
 	const args = ["list", "items", "--search", query];
 	if (localOpts.folder) {
 		args.push("--folderid", await resolveFolderFilter(localOpts.folder, opts));
@@ -55,8 +60,7 @@ async function searchItems(
 
 	const json = await withSession(opts, () => runBwOrThrow(args));
 	const filtered = filterItems(JSON.parse(json), localOpts);
-	if (filtered.total === 0) {
-		throw new CliError(`No items matching "${query}"`, ExitCode.NotFound);
-	}
+	if (filtered.total === 0) return false;
 	writeItems(filtered, opts, localOpts);
+	return true;
 }
