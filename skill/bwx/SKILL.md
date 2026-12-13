@@ -1,6 +1,8 @@
 ---
 name: bwx
 description: Bitwarden Extended CLI — retrieve, create, edit, delete vault items with auto-unlock. Use when the agent needs passwords, API keys, TOTP codes, card details, custom fields, or vault management. Triggers on mentions of Bitwarden, bw, bwx, vault, password, secrets, TOTP, card number, CVV, save key/token.
+metadata:
+  cli-version: 0.10.2
 ---
 
 # bwx
@@ -128,6 +130,9 @@ Flags: `--type login|note|card|identity`, `--folder <name|id>`, `--limit <n>`, `
 
 Human, `--plain`, and `--json` output all carry the same reduced projection — `id`, `type`,
 `name`, `username`, `hasTotp` — so listings never leak passwords, notes, or custom fields.
+`--json` shape: `{ "data": [{ id, type, name, username, hasTotp }], "meta": { total, shown, truncated } }`.
+In human output the username follows as `user: <name>` — it is not part of the item name,
+so don't copy it into a lookup; prefer the ID.
 `--full-items` opts into complete item objects and **does** include secrets; avoid it in
 logged sessions.
 
