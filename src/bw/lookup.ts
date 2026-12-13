@@ -1,5 +1,6 @@
 import pc from "picocolors";
 import { CliError, ExitCode } from "../cli/errors.ts";
+import { humanItem } from "../cli/items.ts";
 import type { GlobalOptions } from "../cli/types.ts";
 import { summarizeItem, type ItemSummary } from "./items.ts";
 import { runBwOrThrow } from "./runner.ts";
@@ -192,6 +193,5 @@ function formatAmbiguous(
 }
 
 function formatCandidate(match: ItemSummary): string {
-	const user = match.username ? ` (${match.username})` : "";
-	return `  ${pc.dim(match.id)}  ${pc.cyan(match.type)}  ${match.name}${pc.dim(user)}`;
+	return `  ${humanItem(match)}`;
 }

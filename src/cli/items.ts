@@ -136,10 +136,19 @@ function plainLine(summary: ItemSummary): string {
 	return `${summary.id}\t${summary.type}\t${summary.name}\t${summary.username ?? "-"}\t${totp}`;
 }
 
+/**
+ * One item for people. The username is labeled rather than parenthesized:
+ * `name (user)` reads as a name, and names that already end in `(…)` made
+ * agents copy the pair back as the item name and miss.
+ */
+export function humanItem(summary: ItemSummary): string {
+	const userPart = summary.username ? pc.dim(`  user: ${summary.username}`) : "";
+	return `${pc.dim(summary.id)}  ${pc.cyan(summary.type)}  ${summary.name}${userPart}`;
+}
+
 function humanLine(summary: ItemSummary): string {
-	const userPart = summary.username ? pc.dim(` (${summary.username})`) : "";
 	const totpPart = summary.hasTotp ? " " + pc.yellow("2fa") : "";
-	return `${pc.dim(summary.id)}  ${pc.cyan(summary.type)}  ${summary.name}${userPart}${totpPart}`;
+	return `${humanItem(summary)}${totpPart}`;
 }
 
 function writeLines<T>(values: T[], format: (value: T) => string): void {
