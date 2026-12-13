@@ -46,5 +46,6 @@ jobs:
                           echo "skip $name@$ver"
                       else
                           (cd "$d" && npm publish --access public)
+                          echo "published $name@$ver"
                       fi
                   done
